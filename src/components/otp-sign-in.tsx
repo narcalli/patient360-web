@@ -112,8 +112,14 @@ export function OtpSignIn<T>({
     setBusy(true);
     setError(null);
     try {
-      const r = await api.post<SendOk>(sendPath, { mobile: digits });
-      setResendIn(r.resendAfterSeconds);
+      const r = await api.post<SendOk | T>(sendPath, { mobile: digits });
+      // A test number is signed in by the API without a code: its answer is already the next step.
+      if (r && typeof r === "object" && "next" in r) {
+        onVerified(r as T);
+        return;
+      }
+      const sent = r as SendOk;
+      setResendIn(sent.resendAfterSeconds);
       setCode("");
       if (step === "mobile") {
         window.history.pushState({ ...window.history.state, p360Step: "code" }, "");
