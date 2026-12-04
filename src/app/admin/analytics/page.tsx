@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { AnalyticsOverviewPanel } from "@/components/analytics-overview";
 import { AnalyticsIcon, ChevronRight, DomainIcon } from "@/components/icons";
 import { IconTabs } from "@/components/icon-tabs";
 import { EmptyState, ErrorBanner, RowsSkeleton, useAreaBase } from "@/components/staff-ui";
@@ -30,8 +31,15 @@ export default function AnalyticsPage() {
   const domains = catalogue?.domains.filter((d) => d.reports.length > 0) ?? [];
   const [picked, setPicked] = useState<string | null>(null);
   const current = domains.find((d) => d.code === picked) ?? domains[0];
+  const reportCodes = useMemo(() => new Set((catalogue?.domains ?? []).flatMap((d) => d.reports.map((r) => r.code))), [catalogue]);
   return (
     <>
+      {/* The counts load on their own, so they show without waiting for the list of reports; links appear once it is in. */}
+      {error !== "forbidden" && (
+        <div className="mb-7">
+          <AnalyticsOverviewPanel reports={reportCodes} />
+        </div>
+      )}
       <div>
         {error === "forbidden" ? (
           <EmptyState icon={<AnalyticsIcon size={22} />} title="You don't have access to reports">
@@ -47,6 +55,7 @@ export default function AnalyticsPage() {
           </EmptyState>
         ) : (
           <>
+            <h2 className="mb-3 font-bold">Reports</h2>
             <IconTabs
               tabs={domains.map((d) => ({ key: d.code, label: d.label, icon: <DomainIcon code={d.code} size={22} /> }))}
               value={current?.code ?? ""}

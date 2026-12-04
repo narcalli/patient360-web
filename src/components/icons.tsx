@@ -91,7 +91,7 @@ export function NavIcon({ name, ...p }: P & { name: string }) {
 }
 
 // A report group's icon, by its code. A group added later draws the analytics icon until it is given one here.
-const DOMAIN_ICONS = { acquisition: TargetIcon, revenue: RupeeIcon, patients: UsersIcon, care: HeartPulseIcon, trust: ShieldCheckIcon, traffic: ActivityIcon };
+const DOMAIN_ICONS = { acquisition: TargetIcon, revenue: RupeeIcon, patients: UsersIcon, care: HeartPulseIcon, trust: ShieldCheckIcon, traffic: ActivityIcon, records: FileIcon };
 
 export function DomainIcon({ code, ...p }: P & { code: string }) {
   const Icon = Object.hasOwn(DOMAIN_ICONS, code) ? DOMAIN_ICONS[code as keyof typeof DOMAIN_ICONS] : AnalyticsIcon;

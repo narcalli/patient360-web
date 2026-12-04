@@ -663,3 +663,72 @@ export interface ImportIssuePage {
   pageSize: number;
   items: ImportIssue[];
 }
+
+/** Whether a medical record has found its patient. */
+export type RecordMatch = "LINKED" | "AMBIGUOUS" | "UNLINKED" | "NO_MOBILE" | "PENDING";
+
+/** One medical record in the list under the Medical records report. */
+export interface RecordRow {
+  id: number;
+  title: string;
+  type: { label: string; icon: string };
+  /** The record's own date, or the day it arrived when it has none. */
+  recordDate: string;
+  receivedAt: string;
+  cameFrom: string;
+  match: RecordMatch;
+  /** How it found its patient; null while it waits. */
+  linkedBy: "MOBILE" | "SENDER_ID" | "STAFF" | null;
+  /** The mobile it came with, or its patient's. */
+  mobile: string | null;
+  /** The person's name as the sender has it (Eka prescriptions carry it), or null. */
+  senderName: string | null;
+  patient: { id: string; patientCode: string; fullName: string } | null;
+  status: "UPLOADING" | "AVAILABLE" | "FAILED";
+  mimeType: string;
+  canView: boolean;
+  /** Why the file is not here, when it could not be fetched after its tries: the error code and how many tries were made. */
+  fileProblem: { reason: string; tries: number } | null;
+}
+
+export interface RecordList {
+  items: RecordRow[];
+  total: number;
+  page: number;
+  pageSize: number;
+  counts: Record<RecordMatch, number>;
+  /** Records, with the same filters and search, whose file could not be fetched. */
+  filesFailed: number;
+  tooShort: boolean;
+}
+
+/** A patient a record could be for: someone on the mobile it came with. */
+export interface RecordCandidate {
+  id: string;
+  patientCode: string;
+  fullName: string;
+  dob: string | null;
+  gender: string | null;
+  mobile: string;
+  /** Already holds the sender's id for this record's person. */
+  holdsThisId: boolean;
+  /** Holds the sender's id for someone else: most likely a family member on the same number. */
+  holdsOtherId: boolean;
+  /** The patient the record is on now. */
+  current: boolean;
+  /** The sender's name for the person reads as this patient's name: a hint, not a choice. */
+  nameFits: boolean;
+}
+
+/** GET /api/analytics/overview: the counts Analytics opens on. */
+export interface AnalyticsOverview {
+  patients: number;
+  /** The ids other systems know patients by (Akhil ID, then Eka Care ID), each with how many patients hold it. */
+  ids: { code: string; label: string; patients: number }[];
+  /** Patients holding both ids. */
+  both: number;
+  /** Records not yet on one patient, by why. */
+  unresolved: { status: "AMBIGUOUS" | "UNLINKED" | "NO_MOBILE" | "PENDING"; records: number; people: number }[];
+  /** Records whose file could not be fetched after their tries, by the reason of the last try. */
+  filesFailed: { records: number; reasons: { reason: string; records: number }[] };
+}

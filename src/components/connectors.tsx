@@ -1,8 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useId, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { CheckIcon, CopyIcon, KeyIcon, PlugIcon, PlusIcon } from "@/components/icons";
+import { CheckIcon, ChevronRight, CopyIcon, KeyIcon, PlugIcon, PlusIcon } from "@/components/icons";
 import { EmptyState, ErrorBanner, FormDialog, RowsSkeleton, SelectField, StatusBadge, TextField, useToast } from "@/components/staff-ui";
 import { api, ApiError, type Connection, type ConnectionCredential, type ConnectionEndpoint, type ConnectionEvent, type CredentialKind, type EndpointPurpose, type HttpMethod } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
@@ -25,18 +27,41 @@ const ERRORS: Record<string, string> = {
 };
 const errorText = (e: unknown) => (e instanceof ApiError && ERRORS[e.code]) || "That didn't work. Please try again.";
 
-type Reveal = { connectionId: number; secret: string };
+/** How the portal and the other system talk, in one word for the table: they send us webhooks, we call their API, or both. */
+export const TYPE_LABEL = { INBOUND_WEBHOOK: "Webhook", OUTBOUND_API: "API", BOTH: "API + webhook" } as const;
+
+export function ConnectorTypeBadge({ direction }: { direction: Connection["direction"] }) {
+  if (!direction) return <span className="text-muted">Not set</span>;
+  return (
+    <span className="badge bg-brand-soft text-brand" title={DIRECTION_LABEL[direction]}>
+      {TYPE_LABEL[direction]}
+    </span>
+  );
+}
+
+export const connectorHref = (id: number) => `/admin/data/connectors/view?id=${id}`;
+
+/** The latest sign of life: the last webhook in, or the last time the portal checked their API. */
+function lastActivity(c: Connection): string | null {
+  const times = [c.lastEventAt, c.lastSyncedAt].filter((t): t is string => t !== null);
+  return times.length ? times.reduce((a, b) => (a > b ? a : b)) : null;
+}
+
+/** Webhooks of the last 24 hours, for a connection that takes them. */
+function last24h(c: Connection): string | null {
+  if (!c.webhookPath) return null;
+  const e = c.events24h;
+  return `${e.processed} processed · ${e.failed} failed`;
+}
 
 /**
- * Data > Connectors: the systems the portal exchanges data with. A connection takes webhooks only while it is on, and a
- * signed one can't be switched on before it has a signing secret. Secrets are stored encrypted and never shown again:
- * a generated signing secret appears once, here, to be given to the sender.
+ * Data > Connectors: the systems the portal exchanges data with, one row each. A row opens the connector's own page
+ * (address, credentials, APIs, recent webhooks).
  */
 export function ConnectorsPanel() {
+  const router = useRouter();
   const [list, setList] = useState<Connection[] | null>(null);
   const [error, setError] = useState(false);
-  const [reveal, setReveal] = useState<Reveal | null>(null);
-  const toast = useToast();
 
   const load = useCallback(
     () =>
@@ -64,14 +89,96 @@ export function ConnectorsPanel() {
           Systems connected to the portal will be listed here.
         </EmptyState>
       ) : (
-        <div className="space-y-5">
-          {list.map((c) => (
-            <ConnectorCard key={c.id} c={c} reveal={reveal?.connectionId === c.id ? reveal.secret : null} onDismissReveal={() => setReveal(null)} onReveal={(secret) => setReveal({ connectionId: c.id, secret })} onChanged={load} toast={toast.show} />
-          ))}
-        </div>
+        <>
+          {/* Phones: one line per connector. */}
+          <ul className="card divide-y divide-line md:hidden">
+            {list.map((c) => (
+              <li key={c.id}>
+                <Link href={connectorHref(c.id)} className="flex items-center gap-4 px-4 py-4 transition-colors hover:bg-subtle">
+                  <span className="min-w-0 flex-1">
+                    <span className="flex flex-wrap items-center gap-2">
+                      <span className="font-bold [overflow-wrap:anywhere]">{c.label}</span>
+                      <ConnectorTypeBadge direction={c.direction} />
+                      <StatusBadge status={c.status} />
+                    </span>
+                    <span className="mt-0.5 block text-sm text-muted">
+                      {c.providerName ?? "Other system"}
+                      {lastActivity(c) ? ` · last activity ${formatDateTime(lastActivity(c)!)}` : " · no activity yet"}
+                    </span>
+                  </span>
+                  <ChevronRight size={18} className="shrink-0 text-muted" />
+                </Link>
+              </li>
+            ))}
+          </ul>
+
+          <div className="card hidden overflow-x-auto md:block">
+            <table className="w-full text-left text-sm">
+              <caption className="sr-only">Connectors. Open one to see its address, credentials, APIs and recent webhooks.</caption>
+              <thead className="border-b border-line bg-subtle text-xs font-semibold tracking-wide text-muted uppercase">
+                <tr>
+                  <th scope="col" className="px-4 py-3">Connector</th>
+                  <th scope="col" className="px-4 py-3">Type</th>
+                  <th scope="col" className="px-4 py-3">Status</th>
+                  <th scope="col" className="px-4 py-3 whitespace-nowrap">Last activity</th>
+                  <th scope="col" className="px-4 py-3 whitespace-nowrap">Webhooks, last 24 hours</th>
+                  <th scope="col" className="w-10 px-4 py-3">
+                    <span className="sr-only">Open</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line">
+                {list.map((c) => {
+                  const last = lastActivity(c);
+                  const day = last24h(c);
+                  return (
+                    // The name is the link (for keyboards and screen readers); the whole row also opens it on a click.
+                    <tr key={c.id} className="cursor-pointer transition-colors duration-150 hover:bg-subtle" onClick={() => router.push(connectorHref(c.id))}>
+                      <td className="px-4 py-3">
+                        <Link href={connectorHref(c.id)} className="font-semibold text-ink hover:underline" onClick={(e) => e.stopPropagation()}>
+                          {c.label}
+                        </Link>
+                        <span className="block text-muted">{c.providerName ?? "Other system"}</span>
+                      </td>
+                      <td className="px-4 py-3">
+                        <ConnectorTypeBadge direction={c.direction} />
+                      </td>
+                      <td className="px-4 py-3">
+                        <StatusBadge status={c.status} />
+                      </td>
+                      <td className="px-4 py-3 whitespace-nowrap tabular">{last ? <time dateTime={last}>{formatDateTime(last)}</time> : <span className="text-muted">None yet</span>}</td>
+                      <td className="px-4 py-3 whitespace-nowrap tabular">{day ?? <span className="text-muted">—</span>}</td>
+                      <td className="px-4 py-3 text-muted">
+                        <ChevronRight size={18} />
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </>
       )}
-      {toast.ui}
     </div>
+  );
+}
+
+type Reveal = { connectionId: number; secret: string };
+
+/**
+ * One connector's page: switch it on or off, its settings, the address to share, its APIs, credentials and recent
+ * webhooks. A connection takes webhooks only while it is on, and a signed one can't be switched on before it has a
+ * signing secret. Secrets are stored encrypted and never shown again: a generated signing secret appears once, here,
+ * to be given to the sender.
+ */
+export function ConnectorDetail({ c, onChanged }: { c: Connection; onChanged: () => Promise<unknown> }) {
+  const [reveal, setReveal] = useState<Reveal | null>(null);
+  const toast = useToast();
+  return (
+    <>
+      <ConnectorCard c={c} reveal={reveal?.connectionId === c.id ? reveal.secret : null} onDismissReveal={() => setReveal(null)} onReveal={(secret) => setReveal({ connectionId: c.id, secret })} onChanged={onChanged} toast={toast.show} />
+      {toast.ui}
+    </>
   );
 }
 
@@ -113,7 +220,7 @@ function ConnectorCard({ c, reveal, onReveal, onDismissReveal, onChanged, toast 
           </span>
           <div className="min-w-0">
             <h2 id={titleId} className="flex flex-wrap items-center gap-2 text-lg font-bold">
-              {c.label} <StatusBadge status={c.status} />
+              {c.label} <ConnectorTypeBadge direction={c.direction} /> <StatusBadge status={c.status} />
             </h2>
             <p className="text-sm text-muted">
               {c.providerName ?? "Other system"}

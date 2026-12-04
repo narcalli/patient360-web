@@ -5,10 +5,13 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AnalyticsIcon, ChevronLeft, InfoIcon } from "@/components/icons";
 import { ChartPanel, KpiCards, ReportTable, StackedChart } from "@/components/report-charts";
+import { FILES_FAILED, MATCH_BY_LABEL, RECORDS_PARAM, RecordsExplorer } from "@/components/records-explorer";
 import { ReportFilterBar, type FilterOptions } from "@/components/report-filters";
 import { EmptyState, ErrorBanner, PageHeader, RowsSkeleton, useAreaBase } from "@/components/staff-ui";
 import { api, ApiError } from "@/lib/api";
 import { formatDateTime, todayIst } from "@/lib/format";
+import { can } from "@/lib/session";
+import { useSessionContext } from "@/lib/use-session";
 import {
   EMPTY_VIEW,
   extraAxes,
@@ -38,8 +41,12 @@ export default function ReportPageRoute() {
 type Failure = "load" | "forbidden" | "missing" | null;
 const failureOf = (e: unknown): Failure => (e instanceof ApiError ? (e.status === 403 ? "forbidden" : e.status === 404 ? "missing" : "load") : "load");
 
+/** Reports with the rows behind them listed under the numbers: a list of their own, for the people who may see them. */
+const RECORD_LISTS = new Set(["medical_records"]);
+
 function Report() {
   const base = useAreaBase();
+  const session = useSessionContext();
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
@@ -190,7 +197,8 @@ function Report() {
               <span>{result.dataAsOf ? `Data as of ${formatDay(result.dataAsOf)}` : "No data imported yet"}</span>
               {result.refreshedAt && <span>Refreshed {formatDateTime(result.refreshedAt)}</span>}
               {periodText(result.period) && <span>{periodText(result.period)}</span>}
-              <span>Basis: {result.basisLabel}</span>
+              {/* The revenue basis only matters to a report with money in it (records or webhooks have none). */}
+              {result.metrics.some((m) => m.format === "rupees") && <span>Basis: {result.basisLabel}</span>}
             </p>
 
             {result.attributedShare !== null && (
@@ -248,6 +256,19 @@ function Report() {
               })
             )}
 
+            {RECORD_LISTS.has(detail.code) && can(session, "patients.view") && (
+              <RecordsExplorer
+                scope={{
+                  from: result.period?.from ?? null,
+                  to: result.period?.to ?? null,
+                  types: view.filters.record_type ?? [],
+                  cameFrom: view.filters.came_from ?? [],
+                  match: (view.filters.patient_match ?? []).map((l) => MATCH_BY_LABEL[l]).filter((m) => m !== undefined),
+                  filesFailed: params.get(RECORDS_PARAM) === FILES_FAILED,
+                }}
+              />
+            )}
+
             <details className="card group p-4 sm:p-5">
               <summary className="cursor-pointer font-bold">How this is calculated</summary>
               <dl className="mt-3 space-y-3 text-sm">
@@ -258,10 +279,12 @@ function Report() {
                     {m.caveat && <dd className="text-muted">{m.caveat}</dd>}
                   </div>
                 ))}
-                <div>
-                  <dt className="font-semibold">Basis</dt>
-                  <dd className="text-ink-soft">{result.basisLabel}</dd>
-                </div>
+                {result.metrics.some((m) => m.format === "rupees") && (
+                  <div>
+                    <dt className="font-semibold">Basis</dt>
+                    <dd className="text-ink-soft">{result.basisLabel}</dd>
+                  </div>
+                )}
               </dl>
             </details>
           </div>

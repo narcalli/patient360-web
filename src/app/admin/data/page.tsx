@@ -1,10 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { Suspense } from "react";
 import { ConnectorsPanel } from "@/components/connectors";
 import { IconTabs, type IconTab } from "@/components/icon-tabs";
 import { ClipboardIcon, PlugIcon, ReplaceIcon, UploadIcon } from "@/components/icons";
-import { PageHeader } from "@/components/staff-ui";
+import { PageHeader, useUrlState } from "@/components/staff-ui";
 import { ToolGrid, type Tool } from "@/components/tool-grid";
 import { can } from "@/lib/session";
 import { useSessionContext } from "@/lib/use-session";
@@ -36,21 +36,30 @@ const MODELLING_TOOLS: Tool[] = [
 
 /** Data: one page, one icon tab each (like Analytics): Excel imports, other systems' connectors, and modelling (what is kept about a patient). */
 export default function DataPage() {
+  return (
+    <Suspense>
+      <Data />
+    </Suspense>
+  );
+}
+
+function Data() {
   const session = useSessionContext();
+  // The tab is in the address (?tab=connectors), so Back from a connector's page returns to the same tab.
+  const { params, set } = useUrlState();
   const tabs: IconTab[] = [
     ...(can(session, "imports.manage") ? [{ key: "import", label: "Import", icon: <UploadIcon size={22} /> }] : []),
     ...(can(session, "admin.actions") ? [{ key: "connectors", label: "Connectors", icon: <PlugIcon size={22} /> }] : []),
     ...(can(session, "catalog.manage") ? [{ key: "modelling", label: "Modelling", icon: <ClipboardIcon size={22} /> }] : []),
   ];
-  const [picked, setPicked] = useState<string | null>(null);
-  const current = tabs.find((t) => t.key === picked) ?? tabs[0];
+  const current = tabs.find((t) => t.key === params.get("tab")) ?? tabs[0];
 
   return (
     <>
       <PageHeader title="Data" description="Bring data into the portal, connect other systems, and decide what is kept about each patient." />
       {current && (
         <div className="mt-6">
-          <IconTabs tabs={tabs} value={current.key} onChange={setPicked} idPrefix="data" label="Data" />
+          <IconTabs tabs={tabs} value={current.key} onChange={(key) => set({ tab: key === tabs[0]?.key ? null : key })} idPrefix="data" label="Data" />
           <div id="data-panel" role="tabpanel" aria-labelledby={`data-tab-${current.key}`} className="mt-5">
             {current.key === "import" ? (
               <ToolGrid tools={IMPORT_TOOLS} />
